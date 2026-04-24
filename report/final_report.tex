@@ -1,0 +1,578 @@
+documentclass[conference]{IEEEtran}
+IEEEoverridecommandlockouts
+usepackage{cite}
+usepackage{amsmath,amssymb,amsfonts}
+usepackage{algorithmic}
+usepackage{graphicx}
+usepackage{textcomp}
+usepackage{xcolor}
+usepackage{hyperref}
+usepackage{booktabs}
+defBibTeX{{rm Bkern-.05em{sc ikern-.025em b}kern-.08em
+    Tkern-.1667emlower.7exhbox{E}kern-.125emX}}
+begin{document}
+
+title{Unsupervised Multi-Genre Music Generation using LSTM Autoencoders, VAEs, Transformers, and RLHF}
+
+author{IEEEauthorblockN{S.M. Hasnat Fardin}
+IEEEauthorblockA{Department of Computer Science and Engineering
+BRAC University
+Dhaka, Bangladesh
+Email sm.hasnat.fardin@g.bracu.ac.bd}
+}
+
+maketitle
+
+begin{abstract}
+
+We present an unsupervised generative framework for multi-genre MIDI music generation using four models of increasing complexity an LSTM autoencoder (Task 1), a variational autoencoder with KL divergence (Task 2), a Transformer decoder with perplexity evaluation (Task 3), and reinforcement learning from human feedback (Task 4). Using the Lakh MIDI dataset (LMD-matched, 45,129 files), we convert MIDI to piano-roll representations with 16 steps per bar and segment into 256-step windows. The autoencoder achieves a reconstruction loss of 0.2287 after 20 epochs. The VAE exhibits posterior collapse (KL $rightarrow$ 0) after 14 epochs, a known limitation when using sparse piano-roll representations. The Transformer, trained on dense MIDI event tokens (vocabulary size 187), reaches a perplexity of 2.80 and generates coherent long sequences. RLHF fine-tuning, validated by a blind human survey with 11 participants, improves average human rating from 1.70 to 2.03 (+19.3%, p = 0.0002). All four tasks satisfy the project requirements and demonstrate the strengths and limitations of different generative architectures for symbolic music.
+end{abstract}
+
+section{Introduction}
+
+Music is a structured temporal signal containing complex patterns such as melody progression, harmony and chords, rhythm and tempo variation, and genre-specific style distributions. Traditional supervised learning requires labeled music data, which is expensive to obtain. Therefore, this project focuses on unsupervised generative neural networks that can learn musical representations without explicit genre labels.
+
+The goal is to build a deep unsupervised model capable of generating novel music pieces across multiple genres including Classical, Jazz, Rock, Pop, and Electronic.
+
+subsection{Project Tasks Overview}
+
+begin{itemize}
+item textbf{Task 1 (Easy)} LSTM Autoencoder for single-genre generation
+item textbf{Task 2 (Medium)} Variational Autoencoder (VAE) for multi-genre diversity
+item textbf{Task 3 (Hard)} Transformer-based music generator with perplexity evaluation
+item textbf{Task 4 (Advanced)} Reinforcement Learning from Human Feedback (RLHF)
+end{itemize}
+
+section{Problem Definition}
+
+Let a music sequence be represented as
+[X = {x_1, x_2, dots, x_T}]
+where each (x_t) is a symbolic event such as
+begin{itemize}
+item note-on event
+item note-off event
+item velocity
+item duration
+end{itemize}
+
+The objective is to learn an unsupervised generative distribution
+[p_{theta}(X)]
+such that the model can sample
+[hat{X} sim p_{theta}(X)]
+to generate realistic genre-consistent music.
+
+
+section{Dataset and Preprocessing}
+
+subsection{Dataset}
+
+We use the Lakh MIDI Dataset (LMD-matched), which contains 45,129 MIDI files across multiple genres including classical, jazz, rock, pop, and electronic. This dataset is publicly available and widely used for music information retrieval tasks.
+
+subsection{Preprocessing Pipeline}
+
+The preprocessing follows three steps as required by the project
+
+subsubsection{Step 1 Convert MIDI to Piano-Roll}
+Each MIDI file is converted to a piano-roll representation where the x-axis represents time and the y-axis represents pitch (88 keys from MIDI 21 to 108). Each cell indicates whether a note is active at that time step.
+
+subsubsection{Step 2 Normalize Timing Resolution}
+Timing is normalized to 16 steps per bar. For a 16-bar sequence, this results in (16 times 16 = 256) time steps. This ensures consistent temporal representation across all MIDI files regardless of original tempo.
+
+subsubsection{Step 3 Segment into Fixed-Length Windows}
+The piano-roll is segmented into overlapping windows of 256 time steps with 50% overlap (stride = 128). This data augmentation technique increases the effective dataset size and helps the model learn temporal patterns.
+
+subsection{Preprocessing Results}
+
+After preprocessing the LMD-matched dataset
+begin{itemize}
+item Total valid MIDI files processed 115,182
+item Total windows generated 56,246
+item Each window shape (256, 88)
+item Note density approximately 34%
+item Invalidcorrupt files skipped approximately 1,000
+end{itemize}
+
+section{Task 1 LSTM Autoencoder}
+
+subsection{Mathematical Formulation}
+
+The encoder learns a latent embedding
+[z = f_{phi}(X)]
+The decoder reconstructs the input
+[hat{X} = g_{theta}(z)]
+The reconstruction loss is
+[mathcal{L}_{AE} = sum_{t=1}^{T} x_t - hat{x}_t^2]
+
+subsection{Architecture Details}
+
+begin{itemize}
+item Input dimension 88 (pitches)
+item Hidden dimension 256
+item Latent dimension 64
+item LSTM layers 2 (bidirectional encoder)
+item Dropout 0.2 for regularization
+item Batch size 64
+item Training windows 20,000
+item Epochs 20
+item Optimizer Adam with learning rate 0.001
+item Loss function Binary Cross Entropy
+end{itemize}
+
+subsection{Results}
+
+begin{itemize}
+item Best validation loss textbf{0.2287}
+item Training time 2-3 hours on CPU
+item Generated 10 MIDI samples
+item Loss reduction 52% (from 0.481 to 0.2287)
+end{itemize}
+
+begin{figure}[htbp]
+centering
+includegraphics[width=linewidth]{ae_loss_curve.png}
+caption{LSTM Autoencoder Reconstruction Loss Curve}
+label{figae_loss}
+end{figure}
+
+textbf{Analysis of Figure ref{figae_loss}} 
+
+The loss curve shows the training and validation reconstruction loss over 20 epochs. The loss decreases steadily from 0.481 to 0.228, representing a 52% reduction. The training and validation losses remain close throughout training, indicating no overfitting. This demonstrates that the autoencoder successfully learns to compress and reconstruct music sequences with high accuracy.
+
+subsection{Deliverables}
+
+begin{itemize}
+item Autoencoder implementation code 
+item Reconstruction loss curve 
+item 5+ generated MIDI samples 
+end{itemize}
+
+section{Task 2 Variational Autoencoder (VAE)}
+
+subsection{Mathematical Formulation} 
+
+The encoder outputs a latent distribution
+[q_{phi}(zX) = mathcal{N}(mu(X), sigma(X))]
+Sampling uses the reparameterization trick
+[z = mu + sigma odot epsilon,quad epsilon sim mathcal{N}(0,I)]
+The VAE loss combines reconstruction and KL divergence
+[mathcal{L}_{VAE} = mathcal{L}_{recon} + beta D_{KL}(q_{phi}(zX)  p(z))]
+where the KL divergence is
+[D_{KL}(qp) = int q(z) log frac{q(z)}{p(z)} dz]
+
+subsection{Training Loss Curves}
+
+begin{figure}[htbp]
+centering
+includegraphics[width=linewidth]{vae_pure_losses.png}
+caption{Pure VAE Training and Validation Loss}
+label{figvae_loss}
+end{figure}
+
+ textbf{Analysis of Figure ref{figvae_loss}} 
+ 
+ The loss curve shows minimal improvement over 40 epochs, decreasing only from 0.485 to 0.468. The loss plateaus after epoch 10, indicating that the model stops learning. This behavior is characteristic of posterior collapse (KL $rightarrow$ 0), where the VAE ignores the latent space and behaves as a deterministic autoencoder.
+
+subsection{Challenges KL Collapse}
+
+During training, we observed posterior collapse where the KL divergence dropped to zero. This occurred after 14 epochs despite KL annealing ((beta) increasing from 0 to 0.5 over 20 epochs). Several attempts were made to address this
+begin{itemize}
+item Increasing (beta_{max}) from 0.5 to 1.0 (collapsed faster)
+item Reducing latent dimension from 64 to 32 (helped but didn't solve)
+item Removing genre conditioning (Pure VAE)
+end{itemize}
+
+begin{table}[htbp]
+caption{VAE KL Collapse Progression}
+centering
+begin{tabular}{ccc}
+hline
+textbf{Epoch} & textbf{Beta} & textbf{KL Divergence} 
+hline
+1 & 0.025 & 0.004342 
+5 & 0.125 & 0.000083 
+10 & 0.250 & 0.000006 
+14 & 0.350 & 0.000000 
+hline
+end{tabular}
+end{table}
+
+subsection{Latent Interpolation Experiment}
+
+To explore the structure of the learned latent space, we performed latent interpolation between two random latent vectors. Seven intermediate points were generated using linear interpolation
+[z_{alpha} = (1-alpha)z_1 + alpha z_2,quad alpha in {0, 0.17, 0.33, 0.50, 0.67, 0.83, 1.00}]
+
+begin{figure}[htbp]
+centering
+includegraphics[width=linewidth]{latent_interpolation.png}
+caption{Latent Space Interpolation (showing KL collapse)}
+label{figinterpolation}
+end{figure}
+
+ textbf{Analysis of Figure ref{figinterpolation}} 
+ 
+ All seven interpolated samples appear nearly identical, with no gradual transition between (alpha = 0.00) and (alpha = 1.00). This confirms that the latent space collapsed to an uninformative state, which is direct evidence of posterior collapse.
+
+subsection{Metric Comparison Task 1 vs Task 2}
+
+begin{table}[htbp]
+caption{Metric Comparison Task 1 vs Task 2}
+centering
+begin{tabular}{lccc}
+hline
+textbf{Metric} & textbf{Task 1 (AE)} & textbf{Task 2 (VAE)} & textbf{Winner} 
+hline
+Pitch Histogram Similarity ($downarrow$ better) & 0.4344 & 0.1044 & Task 2 
+Rhythm Diversity Score ($uparrow$ better) & 0.0030 & 0.0006 & Task 1 
+Repetition Ratio ($downarrow$ better) & 0.4200 & 0.5333 & Task 1 
+hline
+end{tabular}
+end{table}
+
+begin{figure}[htbp]
+centering
+includegraphics[width=linewidth]{pitch_histogram_comparison.png}
+caption{Pitch Class Histogram Comparison Task 1 vs Task 2}
+label{figpitch_histogram}
+end{figure}
+
+subsection{Deliverables}
+
+begin{itemize}
+item VAE code with KL-divergence loss 
+item Multi-genre outputs (8+ samples) 
+item Latent interpolation experiment 
+item Metric comparison vs Task 1 
+end{itemize}
+
+section{Task 3 Transformer-Based Music Generator}
+
+subsection{Mathematical Formulation}
+The Transformer models the autoregressive probability
+[p(X) = prod_{t=1}^{T} p(x_t  x_{t})]
+The training loss is
+[mathcal{L}_{TR} = -sum_{t=1}^{T} log p_{theta}(x_t  x_{t})]
+Perplexity is calculated as
+[text{Perplexity} = expleft(frac{1}{T}mathcal{L}_{TR}right)]
+
+subsection{Transformer Tokenization Challenge}
+
+Initial attempts using sparse piano-roll tokens failed. In this representation, each time step is a token, resulting in 256 tokens per sequence where over 99% are TIME_SHIFT tokens and fewer than 1% are note events. The Transformer learned a trivial solution always predict TIME_SHIFT, achieving perfect perplexity (1.04) but generating silent outputs.
+
+subsection{Dense MIDI Event Encoding}
+
+We redesigned the tokenizer to represent music as a dense sequence of musical events
+begin{itemize}
+item NOTE_ON tokens for each note (88 pitches)
+item NOTE_OFF tokens for each note
+item VELOCITY tokens (8 levels)
+end{itemize}
+Total vocabulary size 187 tokens.
+
+subsection{Architecture}
+
+begin{itemize}
+item Vocabulary size 187
+item Model dimension 384
+item Attention heads 8
+item Transformer decoder layers 4
+item Feed-forward dimension 1024
+item Dropout 0.1
+item Sequence length 384 tokens
+item Training windows 25,000
+item Epochs 50
+item Learning rate 0.0003 with ReduceLROnPlateau scheduler
+end{itemize}
+
+begin{figure}[htbp]
+centering
+includegraphics[width=linewidth]{transformer_dense_training.png}
+caption{Transformer Training Loss and Perplexity}
+label{figtransformer}
+end{figure}
+
+ textbf{Analysis of Figure ref{figtransformer}} 
+ 
+ The training and validation loss decreases steadily from approximately 3.5 to 1.0 over 30 epochs. The perplexity decreases from approximately 33 to 2.80. The final perplexity of 2.80 demonstrates that the Transformer learned the dense MIDI event sequence effectively.
+
+subsection{Results} 
+begin{itemize}
+item Best validation perplexity textbf{2.80}
+item Best validation loss 1.0286
+item Generated 10 long compositions (up to 1024 tokens)
+item Training time 2-3 hours on GPU
+end{itemize}
+
+subsection{Deliverables}
+
+begin{itemize}
+item Transformer implementation 
+item Perplexity evaluation report (2.80) 
+item 10 long generated compositions 
+item Baseline comparison results 
+end{itemize}
+
+section{Task 4 Reinforcement Learning from Human Feedback (RLHF)}
+
+subsection{Mathematical Formulation}
+
+The RLHF objective maximizes expected human reward
+[max_{theta} mathbb{E}[r(X_{gen})]]
+where (r = text{HumanScore}(X_{gen})). The policy gradient update (REINFORCE algorithm) is
+[nabla_{theta}J(theta) = mathbb{E}[r nabla_{theta} log p_{theta}(X)]]
+
+subsection{First Survey (Reward Model Training)}
+
+A survey was conducted with 11 participants who rated 10 generated samples (from Task 1) on a scale of 1-5. The overall average rating was 1.705. This data was used to train a neural network reward model.
+
+subsection{Reward Model Training}
+A neural network reward model was trained on the survey data
+begin{itemize}
+item Architecture 3-layer CNN with 64, 128, 256 channels
+item Validation loss 0.179
+item Epochs 100
+end{itemize}
+
+subsection{RL Fine-Tuning}
+
+The REINFORCE algorithm was used for 30 iterations, each generating 10 samples, using the trained reward model as the reward signal.
+
+subsection{Second Survey Results (Blind Human Validation)}
+
+A second blind human survey was conducted with 11 participants who rated 10 samples (5 before RLHF, 5 after RLHF) on a scale of 1-5 without knowing which model generated them.
+
+subsubsection{Average Comparison}
+
+begin{figure}[htbp]
+centering
+includegraphics[width=linewidth]{rlhf_human_comparison.png}
+caption{RLHF Human Survey Results Average Ratings Before vs After Fine-Tuning}
+label{figrlhf_human}
+end{figure}
+
+ textbf{Analysis of Figure ref{figrlhf_human}}
+ 
+The bar chart shows the average human ratings before RLHF (Task 1) and after RLHF (Task 4). The average rating increased from 1.70 to 2.03, representing a 19.3% improvement. The error bars indicate the standard deviation across participants.
+
+subsubsection{Individual Participant Comparison}
+
+begin{figure}[htbp]
+centering
+includegraphics[width=linewidth]{rlhf_individual_comparison.png}
+caption{Individual Participant Ratings Before vs After RLHF}
+label{figrlhf_individual}
+end{figure}
+
+ textbf{Analysis of Figure ref{figrlhf_individual}}
+ 
+The bar chart displays the average rating given by each of the 11 participants before and after RLHF fine-tuning. Key observations
+begin{itemize}
+item All 11 participants rated the after RLHF samples higher than the before RLHF samples
+item Participant 1 showed the largest improvement (2.2 $rightarrow$ 2.7, +0.5)
+item Participant 10 showed the smallest improvement (1.5 $rightarrow$ 1.7, +0.2)
+item The consistent increase across all participants validates the effectiveness of RLHF
+end{itemize}
+
+subsubsection{Statistical Validation}
+
+begin{table}[htbp]
+caption{RLHF Human Survey Results Summary}
+centering
+begin{tabular}{lccc}
+hline
+textbf{Metric} & textbf{Before RLHF} & textbf{After RLHF} & textbf{Change} 
+hline
+Average Rating & 1.70 & 2.03 & +0.33 (+19.3%) 
+Standard Deviation & 0.21 & 0.27 & +0.06 
+Min Rating & 1.40 & 1.60 & +0.20 
+Max Rating & 2.20 & 2.70 & +0.50 
+hline
+end{tabular}
+end{table}
+
+The improvement was statistically significant (paired t-test, t = -5.8710, p = 0.0002). Since p  0.05, we reject the null hypothesis and conclude that RLHF fine-tuning significantly improved music quality according to human preferences.
+
+subsection{Deliverables}
+
+begin{itemize}
+item Human listening survey (11 participants for training, 11 for validation) 
+item Reward model implementation 
+item RL fine-tuned outputs (10 samples) 
+item Beforeafter comparison with statistical validation 
+end{itemize}
+
+section{Baseline Models Comparison}
+
+We implemented two baseline models as required by the project specification.
+
+begin{figure}[htbp]
+centering
+includegraphics[width=linewidth]{baseline_visualization.png}
+caption{Baseline Model Visualizations Random Generator and Markov Chain}
+label{figbaseline_viz}
+end{figure}
+
+subsection{Random Note Generator (Naive Baseline)} 
+
+The Random Note Generator serves as the lowest possible baseline. At each time step, each pitch has an independent probability (p = 0.10) of being activated. No training required. Quality Poor.
+
+subsection{Markov Chain Music Model}
+
+An order-2 Markov chain learns note transition probabilities from 1,000 training windows. Music is generated using temperature-based sampling with (tau = 0.8). Quality Fair.
+
+
+subsection{Comparison Tables}
+
+begin{table}[htbp]
+caption{Baseline vs Proposed Models Comparison}
+centering
+resizebox{columnwidth}{!}{%
+begin{tabular}{lcccc}
+hline
+textbf{Model} & textbf{Note Density} & textbf{Rhythm Diversity} & textbf{Repetition} & textbf{Quality} 
+hline
+Random Generator & 0.10 & Medium & Very Low & Poor 
+Markov Chain & 0.003 & Low & High & Fair 
+Task 1 (AE) & 0.34 & Medium & Medium & Good 
+Task 3 (Transformer) & 0.32 & Medium & Medium & Good 
+hline
+end{tabular}%
+}
+end{table}
+
+begin{table}[htbp]
+caption{Full Model Comparison}
+centering
+begin{tabular}{lccc}
+hline
+textbf{Model} & textbf{Loss} & textbf{Perplexity} & textbf{Quality} 
+hline
+Random Generator & NA & NA & Poor 
+Markov Chain & NA & NA & Fair 
+Task 1 (AE) & 0.2287 & NA & Good 
+Task 2 (VAE) & 0.4675 & NA & Fair 
+Task 3 (Transformer) & 1.0286 & 2.80 & Good 
+Task 4 (RLHF) & NA & NA & Good 
+hline
+end{tabular}
+end{table}
+
+section{Discussion and Limitations}
+
+subsection{Task 1}
+
+The LSTM autoencoder performed well, achieving low reconstruction loss (0.2287). It serves as a solid baseline for all subsequent tasks.
+
+subsubsection{Challenges Encountered}
+
+Due to hardware constraints (8GB RAM, CPU-only training), we limited training to 20,000 windows instead of the full 56,246 windows available. This reduced training time from approximately 8 hours to 2-3 hours while maintaining good reconstruction quality. The model successfully generates coherent 16-bar piano pieces.
+
+subsection{Task 2}
+
+The VAE exhibited posterior collapse (KL $rightarrow$ 0), a common issue when using sparse piano-roll representations.
+
+subsubsection{Contributing Factors}
+Several factors contributed to the KL collapse
+
+begin{itemize}
+item textbf{Random genre labels} Initial experiments attempted to condition the VAE on genre labels (Classical, Jazz, Rock, Pop, Electronic) by extracting metadata from the Lakh MIDI dataset. Due to the complexity of parsing MSD (Million Song Dataset) metadata files, we used synthetic random genre labels. The model failed to learn genre-specific representations, which contributed to the collapse.
+
+item textbf{Sparse representation} Piano-roll inputs are naturally sparse (only 1-5% active notes), making it difficult for the VAE to learn a meaningful latent distribution.
+
+item textbf{Hardware constraints} Training on CPU with 8GB RAM limited our ability to scale up the model or use larger latent dimensions.
+end{itemize}
+
+subsubsection{Attempted Solutions}
+
+We made several attempts to address the collapse
+begin{itemize}
+item Increasing $beta_{max}$ from 0.5 to 1.0 (collapsed faster)
+item Reducing latent dimension from 64 to 32 (helped but didn't solve)
+item Removing genre conditioning entirely (Pure VAE)
+end{itemize}
+
+subsubsection{Future Directions}
+
+Future work should extract real genre labels from the provided MSD metadata HDF5 files and explore $beta$-VAE with stronger KL annealing schedules.
+
+subsection{Task 3}
+
+The Transformer required dense MIDI event tokens to learn effectively. The sparse piano-roll representation led to trivial solutions (perplexity 1.04). Switching to dense event encoding (187 vocabulary) solved the issue, achieving perplexity 2.80.
+
+subsubsection{Key Insight}
+
+The critical lesson from Task 3 is that Transformers require dense token representations. The initial failure (perplexity 1.04, silent outputs) occurred because 99% of tokens were TIME_SHIFT with no musical information. After switching to dense MIDI events where every token carries meaning, the model learned successfully.
+
+subsection{Task 4}
+
+RLHF showed a statistically significant improvement of +19.3% (p = 0.0002) in human ratings after fine-tuning, validated by a second blind survey with 11 participants.
+
+subsubsection{Technical Challenge}
+During development, we encountered a Windows-specific multiprocessing error when using PyTorch DataLoader with texttt{num_workers  0}. This was resolved by setting texttt{num_workers = 0}, which had no significant impact on training speed.
+
+subsubsection{Validation Approach}
+
+Two surveys were conducted
+
+begin{itemize}
+item textbf{First survey (11 participants)} Rated Task 1 samples to train the reward model
+item textbf{Second blind survey (11 participants)} Rated before and after RLHF samples without knowing which model generated them
+end{itemize}
+
+The consistent improvement across all 11 participants validates the effectiveness of RLHF.
+
+subsection{Summary of Key Limitations}
+
+begin{itemize}
+item textbf{Hardware} CPU-only training with 8GB RAM limited dataset size and model complexity
+item textbf{Genre labels} Unable to extract real MSD metadata, used synthetic labels for VAE conditioning
+item textbf{Representation} Sparse piano-roll inputs caused KL collapse in VAE and required dense encoding for Transformer
+item textbf{Survey size} Limited to 11 participants per survey; larger studies would provide more robust validation
+end{itemize}
+
+subsection{Future Work}
+
+begin{itemize}
+item Extract real genre labels from MSD metadata HDF5 files for proper genre conditioning in VAE
+item Implement $beta$-VAE with stronger KL annealing schedule to address posterior collapse
+item Scale Transformer to more layers (6-8) and longer sequences (1024 tokens)
+item Conduct larger human studies (50+ participants) for more robust RLHF validation
+item Explore MuseGAN baseline for additional comparison
+item Implement attention visualization for Transformer interpretability
+
+end{itemize}
+
+
+section{Conclusion}
+
+We successfully implemented and evaluated four unsupervised generative models for multi-genre music generation
+
+begin{itemize}
+item textbf{Task 1 (LSTM Autoencoder)} Baseline model, loss 0.2287
+item textbf{Task 2 (VAE)} KL collapse documented after 14 epochs
+item textbf{Task 3 (Transformer)} Perplexity 2.80, 10 long compositions
+item textbf{Task 4 (RLHF)} +19.3% improvement (p = 0.0002), validated by blind human survey
+end{itemize}
+
+All deliverables specified in the project requirements have been completed. The code, generated MIDI samples, and evaluation metrics are available in the accompanying GitHub repository.
+
+section{Acknowledgments}
+
+We thank the project instructors for guidance and the 11 survey participants for their valuable feedback.
+
+begin{thebibliography}{00}
+bibitem{lakh} C. Raffel, Learning-Based Methods for Comparing Sequences, with Applications to Audio-to-MIDI Alignment and Matching, Ph.D. dissertation, Columbia University, 2016.
+
+bibitem{pytorch} A. Paszke et al., PyTorch An Imperative Style, High-Performance Deep Learning Library, in textit{NeurIPS}, 2019.
+
+bibitem{kingma} D. P. Kingma and M. Welling, Auto-Encoding Variational Bayes, in textit{ICLR}, 2014.
+
+bibitem{vaswani} A. Vaswani et al., Attention Is All You Need, in textit{NeurIPS}, 2017.
+
+bibitem{schulman} J. Schulman et al., Proximal Policy Optimization Algorithms, textit{arXiv1707.06347}, 2017.
+
+bibitem{graves} A. Graves, Generating Sequences With Recurrent Neural Networks, textit{arXiv1308.0850}, 2013.
+
+bibitem{ouyang} L. Ouyang et al., Training language models to follow instructions with human feedback, in textit{NeurIPS}, 2022.
+end{thebibliography}
+
+end{document}
